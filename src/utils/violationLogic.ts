@@ -37,10 +37,12 @@ export const FIELD_LIMITS = {
 
 export const REGEX_PATTERNS = {
   VALID_ID: /^[a-zA-Z0-9_\-]+$/,
-  USERNAME: /^[a-zA-Z0-9._\-]{3,40}$/,
+  USERNAME: /^[a-z0-9][a-z0-9._\-]{2,39}$/,
   ISO_DATE: /^\d{4}-\d{2}-\d{2}$/,
   OPTIONAL_ISO_DATE: /^(|\d{4}-\d{2}-\d{2})$/,
 } as const;
+
+export const INTERNAL_AUTH_DOMAIN = 'sonenep.app';
 
 export const COMMON_VIOLATION_TEMPLATES: { label: string; severity: ViolationSeverity }[] = [
   { label: 'Đi học trễ', severity: 'low' },
@@ -57,7 +59,12 @@ export function normalizeUsername(username: string): string {
 }
 
 export function isValidUsernameFormat(username: string): boolean {
-  return REGEX_PATTERNS.USERNAME.test(normalizeUsername(username));
+  const normalized = normalizeUsername(username);
+  return REGEX_PATTERNS.USERNAME.test(normalized) && !normalized.includes('..');
+}
+
+export function usernameToAuthEmail(username: string): string {
+  return `${normalizeUsername(username)}@${INTERNAL_AUTH_DOMAIN}`;
 }
 
 export function isValidIsoDate(dateStr: string): boolean {

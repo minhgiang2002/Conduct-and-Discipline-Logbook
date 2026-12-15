@@ -1,5 +1,91 @@
 {
   "entities": {
+    "SystemBootstrap": {
+      "title": "SystemBootstrap",
+      "description": "One-time immutable sentinel record locking the initial school administrator UID.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the bootstrapped administrator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial bootstrap."
+        }
+      },
+      "required": ["adminUid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "School administrator or teacher account profile keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9._\\-]{2,39}$",
+          "description": "Lowercase login username (e.g., admin, gv10a1)."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full display name of the admin or teacher."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "teacher"],
+          "description": "Role within the application."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional admin note about the teacher account."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the account is active or locked by admin."
+        },
+        "mustChangePassword": {
+          "type": "boolean",
+          "description": "Reminder flag prompting the user to change the initial default password."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "fullName",
+        "role",
+        "note",
+        "isActive",
+        "mustChangePassword",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AcademicYear": {
       "title": "AcademicYear",
       "description": "School academic year record managed by administrators.",
@@ -85,7 +171,7 @@
     },
     "SchoolClass": {
       "title": "SchoolClass",
-      "description": "A school class assigned to a specific academic year, semester, and teacher account.",
+      "description": "A school class assigned to an academic year, semester, and optional teacher UID.",
       "type": "object",
       "properties": {
         "academicYearId": {
@@ -126,18 +212,23 @@
           "maxLength": 30,
           "description": "Grade level (e.g., Khối 10)."
         },
-        "teacherEmail": {
+        "teacherUserId": {
           "type": "string",
-          "minLength": 5,
-          "maxLength": 120,
-          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
-          "description": "Lowercase email of the teacher assigned to this class."
+          "maxLength": 128,
+          "pattern": "^(|[a-zA-Z0-9_\\-]+)$",
+          "description": "Assigned teacher Firebase Auth UID, or empty string if unassigned."
+        },
+        "teacherUsername": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^(|[a-z0-9][a-z0-9._\\-]{2,39})$",
+          "description": "Denormalized teacher username or empty string."
         },
         "teacherName": {
           "type": "string",
           "minLength": 2,
           "maxLength": 100,
-          "description": "Full name of the assigned teacher."
+          "description": "Display name of assigned teacher or Chưa phân công."
         },
         "createdBy": {
           "type": "string",
@@ -164,7 +255,8 @@
         "semesterName",
         "name",
         "grade",
-        "teacherEmail",
+        "teacherUserId",
+        "teacherUsername",
         "teacherName",
         "createdBy",
         "createdAt",
@@ -302,12 +394,12 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "UID of the teacher or admin who recorded the violation."
         },
-        "createdByEmail": {
+        "createdByUsername": {
           "type": "string",
-          "minLength": 5,
-          "maxLength": 120,
-          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
-          "description": "Lowercase email of the recorder."
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9][a-z0-9._\\-]{2,39}$",
+          "description": "Lowercase username of the recorder."
         },
         "createdAt": {
           "type": "string",
@@ -330,49 +422,20 @@
         "note",
         "severity",
         "createdBy",
-        "createdByEmail",
+        "createdByUsername",
         "createdAt",
         "updatedAt"
       ]
-    },
-    "AdminUser": {
-      "title": "AdminUser",
-      "description": "Administrator account entry authorized to manage the school hierarchy and assign teachers.",
-      "type": "object",
-      "properties": {
-        "email": {
-          "type": "string",
-          "minLength": 5,
-          "maxLength": 120,
-          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
-          "description": "Lowercase Google account email of the administrator."
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 100,
-          "description": "Administrator display name."
-        },
-        "createdBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID of the admin who granted access."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of creation."
-        }
-      },
-      "required": ["email", "displayName", "createdBy", "createdAt"]
     }
   },
   "firestore": {
-    "/admins/{adminKey}": {
-      "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Authorized administrator accounts keyed by sanitized lowercase email."
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/SystemBootstrap" },
+      "description": "One-time immutable bootstrap sentinel document (/system/bootstrap) locking the admin UID."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Admin and teacher user profiles keyed by Firebase Auth UID."
     },
     "/academicYears/{yearId}": {
       "schema": { "$ref": "#/entities/AcademicYear" },
@@ -384,7 +447,7 @@
     },
     "/classes/{classId}": {
       "schema": { "$ref": "#/entities/SchoolClass" },
-      "description": "School classes mapped to an academic year, semester, and assigned teacher email."
+      "description": "School classes mapped to an academic year, semester, and assigned teacher UID."
     },
     "/classes/{classId}/students/{studentId}": {
       "schema": { "$ref": "#/entities/Student" },
@@ -392,7 +455,7 @@
     },
     "/classes/{classId}/violations/{violationId}": {
       "schema": { "$ref": "#/entities/Violation" },
-      "description": "Conduct violation records subcollection for a specific class, queryable by class or student."
+      "description": "Conduct violation records subcollection for a specific class."
     }
   }
 }

@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { BookOpenCheck, ShieldCheck, FileSpreadsheet, Users, Eye, EyeOff } from 'lucide-react';
+import { BookOpenCheck, ShieldCheck, FileSpreadsheet, Users, Eye, EyeOff, ExternalLink } from 'lucide-react';
+import { FIREBASE_AUTH_PROVIDERS_URL } from '../firebase';
 
 interface LoginScreenProps {
   loading: boolean;
   errorMessage: string | null;
+  authProviderDisabled?: boolean;
   onLogin: (username: string, password: string) => Promise<void>;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   loading,
   errorMessage,
+  authProviderDisabled = false,
   onLogin,
 }) => {
   const [username, setUsername] = useState('');
@@ -82,7 +85,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
 
         <p className="mt-12 text-xs text-slate-500">
-          Dữ liệu được lưu trữ tập trung trong cơ sở dữ liệu bảo mật và phân quyền theo tài khoản.
+          Dữ liệu được lưu trữ trực tiếp trên Firebase Cloud Firestore, đồng bộ đa thiết bị và sẵn sàng chạy trên Vercel.
         </p>
       </div>
 
@@ -94,7 +97,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             Nhập tên đăng nhập và mật khẩu tài khoản quản trị hoặc tài khoản giáo viên do nhà trường cấp.
           </p>
 
-          {displayError && (
+          {authProviderDisabled && (
+            <div
+              role="alert"
+              className="mt-5 p-4 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2"
+            >
+              <p className="font-semibold text-amber-900">
+                Cần bật đăng nhập Email/Password trên Firebase (chỉ làm 1 lần):
+              </p>
+              <ol className="list-decimal list-inside space-y-1 text-amber-900/90 leading-relaxed">
+                <li>Mở trang cấu hình đăng nhập Firebase bên dưới.</li>
+                <li>Nhấn <strong>Add new provider</strong> → chọn <strong>Email/Password</strong> → bật <strong>Enable</strong> → nhấn <strong>Save</strong>.</li>
+                <li>Quay lại đây và đăng nhập <strong>admin</strong> / <strong>123456</strong>.</li>
+              </ol>
+              <a
+                href={FIREBASE_AUTH_PROVIDERS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 mt-1 font-semibold text-blue-900 underline hover:text-blue-700"
+              >
+                <span>Mở Firebase Authentication Providers</span>
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </a>
+            </div>
+          )}
+
+          {!authProviderDisabled && displayError && (
             <div
               role="alert"
               className="mt-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-800"

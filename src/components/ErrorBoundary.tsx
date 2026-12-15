@@ -25,10 +25,12 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       let friendly = 'Ứng dụng gặp sự cố khi xử lý dữ liệu. Vui lòng thử tải lại trang.';
-      if (this.state.message.includes('quyền') || this.state.message.includes('403')) {
+      if (this.state.message.includes('Missing or insufficient permissions') || this.state.message.includes('quyền')) {
         friendly = 'Tài khoản của bạn chưa được cấp quyền truy cập vùng dữ liệu này. Vui lòng liên hệ quản trị viên nhà trường.';
+      } else if (this.state.message.includes('Quota exceeded')) {
+        friendly = 'Hệ thống tạm thời vượt hạn mức truy vấn Firestore trong ngày. Hạn mức sẽ tự động đặt lại vào ngày hôm sau.';
       } else if (this.state.message.includes('Failed to fetch') || this.state.message.includes('NetworkError')) {
-        friendly = 'Không thể kết nối đến máy chủ dữ liệu. Vui lòng kiểm tra kết nối mạng và thử lại.';
+        friendly = 'Không thể kết nối đến cơ sở dữ liệu đám mây. Vui lòng kiểm tra kết nối mạng và thử lại.';
       }
 
       return (

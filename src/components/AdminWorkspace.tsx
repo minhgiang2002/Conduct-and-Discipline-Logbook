@@ -57,7 +57,7 @@ interface AdminWorkspaceProps {
   }) => Promise<void>;
   onUpdateTeacher: (
     teacherId: string,
-    payload: { fullName: string; note: string; isActive: boolean; newPassword?: string }
+    payload: { fullName: string; note: string; isActive: boolean }
   ) => Promise<void>;
   onDeleteTeacher: (teacherId: string) => Promise<void>;
 }

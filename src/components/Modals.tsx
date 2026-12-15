@@ -209,7 +209,7 @@ interface TeacherAccountModalProps {
   onSaveCreate: (payload: { username: string; password: string; fullName: string; note: string }) => Promise<void>;
   onSaveUpdate: (
     teacherId: string,
-    payload: { fullName: string; note: string; isActive: boolean; newPassword?: string }
+    payload: { fullName: string; note: string; isActive: boolean }
   ) => Promise<void>;
 }
 
@@ -231,7 +231,7 @@ export const TeacherAccountModal: React.FC<TeacherAccountModalProps> = ({
     e.preventDefault();
     const validationErr = validateTeacherAccountInput({
       username,
-      password,
+      password: editingTeacher ? '' : password,
       fullName,
       note,
       isEdit: Boolean(editingTeacher),
@@ -249,7 +249,6 @@ export const TeacherAccountModal: React.FC<TeacherAccountModalProps> = ({
           fullName: fullName.trim(),
           note: note.trim(),
           isActive,
-          newPassword: password ? password : undefined,
         });
       } else {
         await onSaveCreate({
@@ -272,7 +271,7 @@ export const TeacherAccountModal: React.FC<TeacherAccountModalProps> = ({
       title={editingTeacher ? `Cập nhật tài khoản @${editingTeacher.username}` : 'Tạo tài khoản giáo viên mới'}
       subtitle={
         editingTeacher
-          ? 'Chỉnh sửa họ tên, ghi chú, trạng thái khóa hoặc đặt lại mật khẩu cho giáo viên.'
+          ? 'Chỉnh sửa họ tên, ghi chú hoặc tạm khóa quyền đăng nhập của giáo viên.'
           : 'Tài khoản này sẽ dùng để đăng nhập vào các lớp học được phân công.'
       }
       onClose={onClose}
@@ -284,7 +283,7 @@ export const TeacherAccountModal: React.FC<TeacherAccountModalProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className={`grid grid-cols-1 ${editingTeacher ? '' : 'sm:grid-cols-2'} gap-4`}>
           <div>
             <label htmlFor="teacher-username" className="block text-xs font-medium text-slate-700 mb-1.5">
               Tên đăng nhập
@@ -300,20 +299,22 @@ export const TeacherAccountModal: React.FC<TeacherAccountModalProps> = ({
               className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-800"
             />
           </div>
-          <div>
-            <label htmlFor="teacher-password" className="block text-xs font-medium text-slate-700 mb-1.5">
-              {editingTeacher ? 'Đặt lại mật khẩu (để trống nếu giữ nguyên)' : 'Mật khẩu khởi tạo'}
-            </label>
-            <input
-              id="teacher-password"
-              type="password"
-              maxLength={FIELD_LIMITS.PASSWORD_MAX}
-              placeholder={editingTeacher ? 'Nhập mật khẩu mới nếu muốn đổi' : 'Tối thiểu 6 ký tự'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
-            />
-          </div>
+          {!editingTeacher && (
+            <div>
+              <label htmlFor="teacher-password" className="block text-xs font-medium text-slate-700 mb-1.5">
+                Mật khẩu khởi tạo
+              </label>
+              <input
+                id="teacher-password"
+                type="password"
+                maxLength={FIELD_LIMITS.PASSWORD_MAX}
+                placeholder="Tối thiểu 6 ký tự"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-800"
+              />
+            </div>
+          )}
         </div>
 
         <div>
@@ -347,15 +348,20 @@ export const TeacherAccountModal: React.FC<TeacherAccountModalProps> = ({
         </div>
 
         {editingTeacher && (
-          <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={isActive}
-              onChange={(e) => setIsActive(e.target.checked)}
-              className="w-4 h-4 rounded border-slate-300 text-blue-900 focus:ring-blue-800"
-            />
-            <span>Cho phép tài khoản này đăng nhập hệ thống</span>
-          </label>
+          <div className="space-y-3">
+            <label className="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+                className="w-4 h-4 rounded border-slate-300 text-blue-900 focus:ring-blue-800"
+              />
+              <span>Cho phép tài khoản này đăng nhập hệ thống</span>
+            </label>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Giáo viên có thể tự đổi mật khẩu sau khi đăng nhập. Nếu giáo viên quên mật khẩu, bạn có thể tạm khóa tài khoản này và tạo tài khoản mới rồi gán lại vào lớp.
+            </p>
+          </div>
         )}
 
         <div className="pt-2 flex items-center justify-end gap-2.5">

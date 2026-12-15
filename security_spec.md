@@ -1,40 +1,21 @@
-# Security Specification & Payload-First TDD (`security_spec.md`)
+# Security Specification — Sổ Nề Nếp (Vercel + Firebase Auth & Firestore)
 
-## 1. Data Invariants & Relationship Mapping (Master Source of Truth)
+## 1. Data Invariants
+1. **Atomic One-Time Admin Bootstrap**: `/system/bootstrap` can only be created once when it does not yet exist, atomically alongside `/users/{request.auth.uid}` with `role == 'admin'` and `username == 'admin'`. Once created, `/system/bootstrap` is permanently unreadable, immutable, and undeletable.
+2. **UID-Based RBAC & Active Account Gate**: Every admin check verifies `get(/databases/$(database)/documents/system/bootstrap).data.adminUid == request.auth.uid`. Every teacher check verifies `/users/{request.auth.uid}` exists with `role == 'teacher'` and `isActive == true`. Locking a teacher (`isActive = false`) immediately revokes all Firestore access synchronously.
+3. **Class Isolation (Master Gate)**: A teacher can only read/write `/classes/{classId}` and its subcollections (`/students`, `/violations`) when `/classes/{classId}.teacherUserId == request.auth.uid` and the teacher account is active.
+4. **Strict Payload & Timestamp Integrity**: Every write validates exact required/allowed keys (`hasAll` + `hasOnly`), string `.size()` bounds, regex patterns, immutable ownership fields, parent `exists()` checks, and `request.time` server timestamps.
 
-1. **Bootstrap & Delegated Admin Authority**:
-   - Only verified Google users (`request.auth.token.email_verified == true`) matching the bootstrap admin email (`stonebcannond@gmail.com`) or possessing an entry in `/admins/{emailKey}` have administrator privileges.
-   - Non-admin users can never read, list, create, update, or delete `/admins`, `/academicYears`, or `/semesters`.
-2. **Class Assignment as Master Gate**:
-   - `/classes/{classId}` is the Master Source of Truth for class-level teacher permissions (`teacherEmail`).
-   - Only admins may create, reassign, update, or delete `/classes/{classId}`.
-   - Teachers may only `get` or `list` `/classes/{classId}` documents where `resource.data.teacherEmail == request.auth.token.email.lower()`.
-3. **Subcollection Master Gate (Relational Sync)**:
-   - `/classes/{classId}/students/{studentId}` and `/classes/{classId}/violations/{violationId}` strictly fetch the parent `/classes/{classId}` document via `get()`.
-   - Access is granted ONLY to `isAdmin()` or the verified teacher whose lowercase email matches `parentClass.teacherEmail`.
-   - Reassigning `teacherEmail` on `/classes/{classId}` synchronously revokes the old teacher's access to all students and violations.
-4. **Referential & Temporal Integrity**:
-   - Creating a `Semester` requires `exists(/academicYears/{academicYearId})`.
-   - Creating a `SchoolClass` requires `exists(/academicYears/{academicYearId})` and `exists(/semesters/{semesterId})`.
-   - Creating a `Violation` requires `exists(/classes/{classId}/students/{studentId})`.
-   - Every `createdAt` must equal `request.time` on create and remain immutable on update. Every `updatedAt` must equal `request.time`.
-   - Every `createdBy` must equal `request.auth.uid` on create and remain immutable on update.
-5. **PII Isolation**:
-   - `admins` documents (containing admin emails) are strictly admin-only.
-   - `classes` documents (containing `teacherEmail`) are strictly restricted to `isAdmin()` or the assigned teacher.
-   - `students` and `violations` documents are strictly restricted to `isAdmin()` or the class's assigned teacher.
-
-## 2. The "Dirty Dozen" Adversarial Payloads (Must All Return `PERMISSION_DENIED`)
-
-1. **Unverified Admin Email Spoof**: User claims `email: "stonebcannond@gmail.com"` with `email_verified: false` attempting to list `/academicYears`.
-2. **Teacher Privilege Escalation (Self-Assign Admin)**: Verified teacher attempting to create `/admins/teacher_at_school_dot_edu_dot_vn` with their own email.
-3. **Cross-Class Class Read**: Teacher A (`gv1@school.edu.vn`) attempting to `get` or `list` `/classes/class10A2` assigned to Teacher B (`gv2@school.edu.vn`).
-4. **Cross-Class Student Injection**: Teacher A attempting to create `/classes/class10A2/students/stu99` inside Teacher B's class.
-5. **Shadow Field Injection on Violation Create**: Teacher A creating a valid violation in their own class but adding an extra ghost field `"isApproved": true`.
-6. **Value Poisoning on Violation Update**: Teacher A updating `content` with a 600-character string (exceeding `maxLength: 500`) or invalid `severity: "extreme"`.
-7. **Orphaned Violation Creation**: Teacher A creating a violation referencing a non-existent `studentId: "ghost_student_999"`.
-8. **Immortal Field Tampering**: Teacher A updating a student record while trying to modify `createdBy` or `createdAt` or `classId`.
-9. **Client Timestamp Forgery**: Admin creating a class with a backdated `createdAt` instead of `request.time`.
-10. **Path Variable ID Poisoning**: Admin attempting to create `/classes/bad.id$with!junk` (failing `^[a-zA-Z0-9_\-]+$`).
-11. **Terminal State Violation (Archived Year / Closed Semester)**: Updating an archived `academicYear` or closed `semester` as a non-admin (blocked both by role and terminal-state guard for non-admin).
-12. **Teacher Reassigning Own Class**: Verified teacher attempting to `update` `/classes/{classId}` to change `teacherEmail` or `name` (only Admin can modify class configuration).
+## 2. The "Dirty Dozen" Adversarial Payloads (All Must Return PERMISSION_DENIED)
+1. **Unauthenticated Read/Write**: Any unauthenticated client attempting to read `/classes` or `/users`.
+2. **Second Bootstrap Hijack**: A teacher attempting to overwrite `/system/bootstrap` or create a second `/users/{uid}` with `role: 'admin'` after bootstrap exists.
+3. **Privilege Escalation via Self-Update**: A teacher updating their own `/users/{uid}` with `role: 'admin'` or `isActive: true`.
+4. **Locked Teacher Mutation**: A teacher whose `/users/{uid}.isActive == false` attempting to read or write students/violations in their previously assigned class.
+5. **Cross-Class Student Snooping**: Teacher A attempting to `get` or `list` `/classes/{classB}/students` or `/classes/{classB}/violations`.
+6. **Unscoped List Query**: Teacher A attempting to `list` `/classes` without matching `teacherUserId == request.auth.uid`, or attempting to `list` `/users`.
+7. **Shadow Field Injection**: Admin or teacher adding an undocumented field (e.g., `isSuperAdmin: true`) to a `Student`, `Violation`, or `SchoolClass` document.
+8. **ID Poisoning**: Creating a document with an invalid ID containing spaces, slashes, or exceeding 128 characters.
+9. **Orphan Violation**: Creating a violation referencing a `studentId` that does not exist under `/classes/{classId}/students/{studentId}`.
+10. **Cross-Class `classId` Spoofing**: Creating a student under `/classes/clsA/students/s1` with payload `classId: 'clsB'`.
+11. **Timestamp Forgery**: Creating or updating any document with a client-fabricated `createdAt` or `updatedAt` instead of `serverTimestamp()` (`request.time`).
+12. **Terminal State Violation**: Updating an archived `AcademicYear` name or a closed `Semester` name without reopening its `status` first.

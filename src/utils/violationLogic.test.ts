@@ -15,6 +15,7 @@ import {
   parseBulkStudents,
   sanitizeFileName,
   sanitizeSheetName,
+  usernameToAuthEmail,
   validateClassInput,
   validateStudentInput,
   validateTeacherAccountInput,
@@ -125,13 +126,17 @@ const sampleViolations: Violation[] = [
 ];
 
 describe('Username, Date & Input Validation', () => {
-  it('normalizes and validates teacher usernames', () => {
+  it('normalizes, validates, and maps teacher usernames to internal Firebase auth emails', () => {
     assert.equal(normalizeUsername('  GV.10A1  '), 'gv.10a1');
     assert.equal(isValidUsernameFormat('gv_10a1'), true);
     assert.equal(isValidUsernameFormat('gv.nguyen-an'), true);
+    assert.equal(isValidUsernameFormat('gv..10a1'), false);
+    assert.equal(isValidUsernameFormat('.gv10a1'), false);
     assert.equal(isValidUsernameFormat('ab'), false);
     assert.equal(isValidUsernameFormat('gv 10a1'), false);
     assert.equal(isValidUsernameFormat('giáo viên'), false);
+    assert.equal(usernameToAuthEmail('Admin'), 'admin@sonenep.app');
+    assert.equal(usernameToAuthEmail(' GV10A1 '), 'gv10a1@sonenep.app');
   });
 
   it('validates ISO dates and formats Vietnamese DD/MM/YYYY', () => {

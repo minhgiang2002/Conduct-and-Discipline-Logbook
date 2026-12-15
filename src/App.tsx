@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   BookOpenCheck,
   CalendarRange,
@@ -11,7 +12,38 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { api, ApiError } from './services/apiClient';
+import { auth } from './firebase';
+import {
+  AuthProviderDisabledError,
+  bulkCreateStudents,
+  changeCurrentUserPassword,
+  createAcademicYear,
+  createSchoolClass,
+  createSemester,
+  createStudent,
+  createTeacherAccount,
+  createViolation,
+  deleteAcademicYearCascade,
+  deleteClassCascade,
+  deleteSemesterCascade,
+  deleteStudentCascade,
+  deleteTeacherAccount,
+  deleteViolation,
+  fetchAcademicYears,
+  fetchClassData,
+  fetchClassesForUser,
+  fetchSemesters,
+  fetchTeachers,
+  loadSessionUserProfile,
+  loginWithUsernamePassword,
+  logoutCurrentUser,
+  updateAcademicYearStatus,
+  updateSchoolClass,
+  updateSemesterStatus,
+  updateStudent,
+  updateTeacherAccount,
+  updateViolation,
+} from './services/firestoreService';
 import type {
   AcademicYear,
   AcademicYearStatus,
@@ -31,13 +63,14 @@ import { ClassWorkspace, type ClassTab } from './components/ClassWorkspace';
 import { ChangePasswordModal } from './components/Modals';
 
 export default function App() {
-  // Authentication state held strictly in memory (never localStorage/sessionStorage)
-  const [authToken, setAuthToken] = useState<string | null>(null);
+  // Firebase Authentication readiness & session user
+  const [authReady, setAuthReady] = useState(false);
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authProviderDisabled, setAuthProviderDisabled] = useState(false);
 
-  // Server data state
+  // Firestore data state
   const [teachers, setTeachers] = useState<TeacherAccount[]>([]);
   const [years, setYears] = useState<AcademicYear[]>([]);
   const [semesters, setSemesters] = useState<Semester[]>([]);
@@ -69,80 +102,109 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
-  const handleApiError = useCallback((err: unknown) => {
-    if (err instanceof ApiError && err.status === 401) {
-      setAuthToken(null);
-      setSessionUser(null);
-      setAuthError(err.message);
+  const handleDataError = useCallback((err: unknown) => {
+    const raw = err instanceof Error ? err.message : 'Đã xảy ra lỗi khi đồng bộ dữ liệu.';
+    if (raw.includes('Missing or insufficient permissions')) {
+      setRuntimeError('Tài khoản không đủ quyền hoặc đã bị tạm khóa. Vui lòng kiểm tra lại với quản trị viên.');
       return;
     }
-    const msg = err instanceof Error ? err.message : 'Đã xảy ra lỗi khi kết nối máy chủ.';
-    setRuntimeError(msg);
+    if (raw.includes('Quota exceeded')) {
+      setRuntimeError('Hệ thống tạm thời vượt hạn mức truy vấn Firestore trong ngày. Vui lòng thử lại sau.');
+      return;
+    }
+    setRuntimeError(raw);
   }, []);
 
-  const refreshWorkspace = useCallback(
-    async (token: string, role: 'admin' | 'teacher') => {
+  // Auth Readiness Gate
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setSessionUser(null);
+        setAuthReady(true);
+        return;
+      }
       try {
-        if (role === 'admin') {
-          const [yearsRes, semRes, clsRes, teacherRes] = await Promise.all([
-            api.getAcademicYears(token),
-            api.getSemesters(token),
-            api.getClasses(token),
-            api.getTeachers(token),
-          ]);
-          setYears(yearsRes.academicYears);
-          setSemesters(semRes.semesters);
-          setClasses(clsRes.classes);
-          setTeachers(teacherRes.teachers);
+        const profile = await loadSessionUserProfile(fbUser.uid);
+        if (!profile || !profile.isActive) {
+          await logoutCurrentUser();
+          setSessionUser(null);
+          if (profile && !profile.isActive) {
+            setAuthError('Tài khoản này đang bị tạm khóa. Vui lòng liên hệ quản trị viên.');
+          }
         } else {
-          const clsRes = await api.getClasses(token);
-          setClasses(clsRes.classes);
+          setSessionUser(profile);
+        }
+      } catch (err) {
+        handleDataError(err);
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return () => unsubscribe();
+  }, [handleDataError]);
+
+  const refreshWorkspace = useCallback(
+    async (user: SessionUser) => {
+      try {
+        if (user.role === 'admin') {
+          const [yearsRes, semRes, clsRes] = await Promise.all([
+            fetchAcademicYears(),
+            fetchSemesters(),
+            fetchClassesForUser(user),
+          ]);
+          const teacherRes = await fetchTeachers(clsRes);
+          setYears(yearsRes);
+          setSemesters(semRes);
+          setClasses(clsRes);
+          setTeachers(teacherRes);
+        } else {
+          const clsRes = await fetchClassesForUser(user);
+          setClasses(clsRes);
         }
         setRuntimeError(null);
       } catch (err) {
-        handleApiError(err);
+        handleDataError(err);
       }
     },
-    [handleApiError]
+    [handleDataError]
   );
 
   const refreshClassData = useCallback(
-    async (token: string, classId: string) => {
+    async (classId: string) => {
       setClassDataLoading(true);
       try {
-        const res = await api.getClassData(token, classId);
+        const res = await fetchClassData(classId);
         setStudents(res.students);
         setViolations(res.violations);
         setRuntimeError(null);
       } catch (err) {
-        handleApiError(err);
+        handleDataError(err);
       } finally {
         setClassDataLoading(false);
       }
     },
-    [handleApiError]
+    [handleDataError]
   );
 
   useEffect(() => {
-    if (!authToken || !sessionUser) return;
-    void refreshWorkspace(authToken, sessionUser.role);
-  }, [authToken, sessionUser, refreshWorkspace]);
+    if (!authReady || !sessionUser) return;
+    void refreshWorkspace(sessionUser);
+  }, [authReady, sessionUser, refreshWorkspace]);
 
   useEffect(() => {
-    if (!authToken || !activeClassId) {
+    if (!authReady || !sessionUser || !activeClassId) {
       setStudents([]);
       setViolations([]);
       return;
     }
-    void refreshClassData(authToken, activeClassId);
-  }, [authToken, activeClassId, refreshClassData]);
+    void refreshClassData(activeClassId);
+  }, [authReady, sessionUser, activeClassId, refreshClassData]);
 
   const activeClass = useMemo(
     () => classes.find((c) => c.id === activeClassId) || null,
     [classes, activeClassId]
   );
 
-  // Auto-select first active academic year if none selected
   useEffect(() => {
     if (years.length > 0 && !selectedYearId) {
       const activeY = years.find((y) => y.status === 'active') || years[0];
@@ -150,7 +212,6 @@ export default function App() {
     }
   }, [years, selectedYearId]);
 
-  // Auto-open teacher's first assigned class
   useEffect(() => {
     if (!sessionUser || isAdmin) return;
     if (classes.length > 0 && !activeClass) {
@@ -161,24 +222,28 @@ export default function App() {
 
   const handleLogin = async (username: string, password: string) => {
     setAuthError(null);
+    setAuthProviderDisabled(false);
     setAuthLoading(true);
     try {
-      const res = await api.login(username, password);
-      setAuthToken(res.token);
-      setSessionUser(res.user);
+      const profile = await loginWithUsernamePassword(username, password);
+      setSessionUser(profile);
       setActiveClassId(null);
       setAdminSection('classes');
       setSelectedYearId('');
       setSelectedSemesterId('');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Đăng nhập thất bại.');
+      if (err instanceof AuthProviderDisabledError) {
+        setAuthProviderDisabled(true);
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Đăng nhập thất bại.');
+      }
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleSignOut = () => {
-    setAuthToken(null);
+  const handleSignOut = async () => {
+    await logoutCurrentUser();
     setSessionUser(null);
     setActiveClassId(null);
     setClasses([]);
@@ -192,10 +257,9 @@ export default function App() {
   };
 
   const handleChangePassword = async (currentPassword: string, newPassword: string) => {
-    if (!authToken) return;
-    const res = await api.changePassword(authToken, currentPassword, newPassword);
-    setAuthToken(res.token);
-    setSessionUser(res.user);
+    if (!sessionUser) return;
+    await changeCurrentUserPassword(currentPassword, newPassword, sessionUser.mustChangePassword);
+    setSessionUser((prev) => (prev ? { ...prev, mustChangePassword: false } : null));
     notify('Đã đổi mật khẩu thành công.');
   };
 
@@ -203,49 +267,48 @@ export default function App() {
   // Admin CRUD Handlers
   // ===========================================================================
   const handleCreateYear = async (name: string, status: AcademicYearStatus) => {
-    if (!authToken) return;
-    const res = await api.createAcademicYear(authToken, name, status);
-    await refreshWorkspace(authToken, 'admin');
-    setSelectedYearId(res.academicYear.id);
+    if (!sessionUser) return;
+    await createAcademicYear(name, status);
+    await refreshWorkspace(sessionUser);
     notify(`Đã thêm năm học ${name}.`);
   };
 
   const handleToggleYearStatus = async (year: AcademicYear) => {
-    if (!authToken) return;
+    if (!sessionUser) return;
     const nextStatus: AcademicYearStatus = year.status === 'active' ? 'archived' : 'active';
-    await api.updateAcademicYearStatus(authToken, year.id, nextStatus);
-    await refreshWorkspace(authToken, 'admin');
+    await updateAcademicYearStatus(year.id, nextStatus);
+    await refreshWorkspace(sessionUser);
     notify(`Đã cập nhật trạng thái năm học ${year.name}.`);
   };
 
   const handleDeleteYear = async (id: string) => {
-    if (!authToken) return;
-    await api.deleteAcademicYear(authToken, id);
+    if (!sessionUser) return;
+    await deleteAcademicYearCascade(id, semesters, classes);
     if (selectedYearId === id) setSelectedYearId('');
-    await refreshWorkspace(authToken, 'admin');
+    await refreshWorkspace(sessionUser);
     notify('Đã xóa năm học.');
   };
 
   const handleCreateSemester = async (academicYearId: string, name: string, order: number, status: SemesterStatus) => {
-    if (!authToken) return;
-    await api.createSemester(authToken, academicYearId, name, order, status);
-    await refreshWorkspace(authToken, 'admin');
+    if (!sessionUser) return;
+    await createSemester(academicYearId, name, order, status);
+    await refreshWorkspace(sessionUser);
     notify(`Đã thêm ${name}.`);
   };
 
   const handleToggleSemesterStatus = async (sem: Semester) => {
-    if (!authToken) return;
+    if (!sessionUser) return;
     const nextStatus: SemesterStatus = sem.status === 'active' ? 'closed' : 'active';
-    await api.updateSemesterStatus(authToken, sem.id, nextStatus);
-    await refreshWorkspace(authToken, 'admin');
+    await updateSemesterStatus(sem.id, nextStatus);
+    await refreshWorkspace(sessionUser);
     notify(`Đã cập nhật trạng thái ${sem.name}.`);
   };
 
   const handleDeleteSemester = async (id: string) => {
-    if (!authToken) return;
-    await api.deleteSemester(authToken, id);
+    if (!sessionUser) return;
+    await deleteSemesterCascade(id, classes);
     if (selectedSemesterId === id) setSelectedSemesterId('');
-    await refreshWorkspace(authToken, 'admin');
+    await refreshWorkspace(sessionUser);
     notify('Đã xóa học kì.');
   };
 
@@ -256,9 +319,24 @@ export default function App() {
     grade: string;
     teacherUserId: string;
   }) => {
-    if (!authToken) return;
-    await api.createClass(authToken, payload);
-    await refreshWorkspace(authToken, 'admin');
+    if (!sessionUser) return;
+    const yearObj = years.find((y) => y.id === payload.academicYearId);
+    const semObj = semesters.find((s) => s.id === payload.semesterId);
+    const teacherObj = teachers.find((t) => t.id === payload.teacherUserId);
+    if (!yearObj || !semObj) throw new Error('Năm học hoặc học kì không hợp lệ.');
+
+    await createSchoolClass({
+      academicYearId: yearObj.id,
+      academicYearName: yearObj.name,
+      semesterId: semObj.id,
+      semesterName: semObj.name,
+      name: payload.name,
+      grade: payload.grade,
+      teacherUserId: teacherObj?.id || '',
+      teacherUsername: teacherObj?.username || '',
+      teacherName: teacherObj?.fullName || 'Chưa phân công',
+    });
+    await refreshWorkspace(sessionUser);
     notify(`Đã tạo lớp ${payload.name}.`);
   };
 
@@ -272,17 +350,32 @@ export default function App() {
       teacherUserId: string;
     }
   ) => {
-    if (!authToken) return;
-    await api.updateClass(authToken, id, payload);
-    await refreshWorkspace(authToken, 'admin');
+    if (!sessionUser) return;
+    const yearObj = years.find((y) => y.id === payload.academicYearId);
+    const semObj = semesters.find((s) => s.id === payload.semesterId);
+    const teacherObj = teachers.find((t) => t.id === payload.teacherUserId);
+    if (!yearObj || !semObj) throw new Error('Năm học hoặc học kì không hợp lệ.');
+
+    await updateSchoolClass(id, {
+      academicYearId: yearObj.id,
+      academicYearName: yearObj.name,
+      semesterId: semObj.id,
+      semesterName: semObj.name,
+      name: payload.name,
+      grade: payload.grade,
+      teacherUserId: teacherObj?.id || '',
+      teacherUsername: teacherObj?.username || '',
+      teacherName: teacherObj?.fullName || 'Chưa phân công',
+    });
+    await refreshWorkspace(sessionUser);
     notify(`Đã cập nhật lớp ${payload.name}.`);
   };
 
   const handleDeleteClass = async (id: string) => {
-    if (!authToken) return;
-    await api.deleteClass(authToken, id);
+    if (!sessionUser) return;
+    await deleteClassCascade(id);
     if (activeClassId === id) setActiveClassId(null);
-    await refreshWorkspace(authToken, 'admin');
+    await refreshWorkspace(sessionUser);
     notify('Đã xóa lớp học.');
   };
 
@@ -292,26 +385,26 @@ export default function App() {
     fullName: string;
     note: string;
   }) => {
-    if (!authToken) return;
-    await api.createTeacher(authToken, payload);
-    await refreshWorkspace(authToken, 'admin');
+    if (!sessionUser) return;
+    await createTeacherAccount(payload);
+    await refreshWorkspace(sessionUser);
     notify(`Đã tạo tài khoản giáo viên @${payload.username}.`);
   };
 
   const handleUpdateTeacher = async (
     teacherId: string,
-    payload: { fullName: string; note: string; isActive: boolean; newPassword?: string }
+    payload: { fullName: string; note: string; isActive: boolean }
   ) => {
-    if (!authToken) return;
-    await api.updateTeacher(authToken, teacherId, payload);
-    await refreshWorkspace(authToken, 'admin');
+    if (!sessionUser) return;
+    await updateTeacherAccount(teacherId, payload);
+    await refreshWorkspace(sessionUser);
     notify('Đã cập nhật tài khoản giáo viên.');
   };
 
   const handleDeleteTeacher = async (teacherId: string) => {
-    if (!authToken) return;
-    await api.deleteTeacher(authToken, teacherId);
-    await refreshWorkspace(authToken, 'admin');
+    if (!sessionUser) return;
+    await deleteTeacherAccount(teacherId, classes);
+    await refreshWorkspace(sessionUser);
     notify('Đã xóa tài khoản giáo viên.');
   };
 
@@ -325,9 +418,9 @@ export default function App() {
     birthDate: string;
     note: string;
   }) => {
-    if (!authToken || !activeClassId) return;
-    await api.createStudent(authToken, activeClassId, payload);
-    await refreshClassData(authToken, activeClassId);
+    if (!activeClassId) return;
+    await createStudent(activeClassId, payload);
+    await refreshClassData(activeClassId);
   };
 
   const handleBulkCreateStudents = async (
@@ -339,9 +432,9 @@ export default function App() {
       note: string;
     }[]
   ) => {
-    if (!authToken || !activeClassId) return;
-    await api.bulkCreateStudents(authToken, activeClassId, list);
-    await refreshClassData(authToken, activeClassId);
+    if (!activeClassId) return;
+    await bulkCreateStudents(activeClassId, list);
+    await refreshClassData(activeClassId);
   };
 
   const handleUpdateStudent = async (
@@ -354,15 +447,15 @@ export default function App() {
       note: string;
     }
   ) => {
-    if (!authToken || !activeClassId) return;
-    await api.updateStudent(authToken, activeClassId, studentId, payload);
-    await refreshClassData(authToken, activeClassId);
+    if (!activeClassId) return;
+    await updateStudent(activeClassId, studentId, payload);
+    await refreshClassData(activeClassId);
   };
 
   const handleDeleteStudent = async (studentId: string) => {
-    if (!authToken || !activeClassId) return;
-    await api.deleteStudent(authToken, activeClassId, studentId);
-    await refreshClassData(authToken, activeClassId);
+    if (!activeClassId) return;
+    await deleteStudentCascade(activeClassId, studentId, violations);
+    await refreshClassData(activeClassId);
     notify('Đã xóa học sinh khỏi danh sách lớp.');
   };
 
@@ -375,15 +468,9 @@ export default function App() {
     note: string;
     severity: ViolationSeverity;
   }) => {
-    if (!authToken || !activeClassId) return;
-    await api.createViolation(authToken, activeClassId, {
-      studentId: payload.studentId,
-      date: payload.date,
-      content: payload.content,
-      note: payload.note,
-      severity: payload.severity,
-    });
-    await refreshClassData(authToken, activeClassId);
+    if (!activeClassId || !sessionUser) return;
+    await createViolation(activeClassId, sessionUser.username, payload);
+    await refreshClassData(activeClassId);
   };
 
   const handleUpdateViolation = async (
@@ -398,32 +485,35 @@ export default function App() {
       severity: ViolationSeverity;
     }
   ) => {
-    if (!authToken || !activeClassId) return;
-    await api.updateViolation(authToken, activeClassId, violationId, {
-      studentId: payload.studentId,
-      date: payload.date,
-      content: payload.content,
-      note: payload.note,
-      severity: payload.severity,
-    });
-    await refreshClassData(authToken, activeClassId);
+    if (!activeClassId) return;
+    await updateViolation(activeClassId, violationId, payload);
+    await refreshClassData(activeClassId);
   };
 
   const handleDeleteViolation = async (violationId: string) => {
-    if (!authToken || !activeClassId) return;
-    await api.deleteViolation(authToken, activeClassId, violationId);
-    await refreshClassData(authToken, activeClassId);
+    if (!activeClassId) return;
+    await deleteViolation(activeClassId, violationId);
+    await refreshClassData(activeClassId);
     notify('Đã xóa lượt vi phạm.');
   };
 
   // ===========================================================================
   // Render Gate
   // ===========================================================================
-  if (!sessionUser || !authToken) {
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="text-sm font-medium text-slate-500">Đang khởi tạo hệ thống...</div>
+      </div>
+    );
+  }
+
+  if (!sessionUser) {
     return (
       <LoginScreen
         loading={authLoading}
         errorMessage={authError}
+        authProviderDisabled={authProviderDisabled}
         onLogin={handleLogin}
       />
     );
