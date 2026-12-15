@@ -1,0 +1,6 @@
+{
+  "name": "Sổ Nề Nếp - Quản Lý Vi Phạm Học Sinh",
+  "description": "Hệ thống ghi chú và quản lý vi phạm học sinh theo năm học, học kì, lớp học với phân quyền Admin - Giáo viên và xuất báo cáo Excel theo nguyên lớp hoặc từng học sinh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

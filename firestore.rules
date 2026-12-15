@@ -1,0 +1,479 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Primitive Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 120;
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function emailToKey(email) {
+      return email
+        .lower()
+        .replace('@', '_at_')
+        .replace('\\.', '_dot_')
+        .replace('\\+', '_plus_')
+        .replace('%', '_pct_');
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(val) {
+      return val is string
+        && val.size() >= 5
+        && val.size() <= 120
+        && val.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidDateString(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalDateString(val) {
+      return val is string
+        && val.size() <= 10
+        && val.matches('^(|\\d{4}-\\d{2}-\\d{2})$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && userEmailLower() == 'stonebcannond@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser()
+          && exists(/databases/$(database)/documents/admins/$(emailToKey(userEmailLower()))));
+    }
+
+    function isTeacherOfClass(classId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/classes/$(classId))
+        && get(/databases/$(database)/documents/classes/$(classId)).data.teacherEmail == userEmailLower();
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'displayName', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'createdBy', 'createdAt'])
+        && isValidEmail(data.email)
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 100
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAcademicYear(data) {
+      return data.keys().hasAll(['name', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.name is string
+        && data.name.size() >= 4
+        && data.name.size() <= 50
+        && data.status in ['active', 'archived']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSemester(data) {
+      return data.keys().hasAll(['academicYearId', 'name', 'order', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['academicYearId', 'name', 'order', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.academicYearId)
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 50
+        && data.order is number
+        && data.order >= 1
+        && data.order <= 4
+        && data.status in ['active', 'closed']
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolClass(data) {
+      return data.keys().hasAll([
+          'academicYearId',
+          'academicYearName',
+          'semesterId',
+          'semesterName',
+          'name',
+          'grade',
+          'teacherEmail',
+          'teacherName',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'academicYearId',
+          'academicYearName',
+          'semesterId',
+          'semesterName',
+          'name',
+          'grade',
+          'teacherEmail',
+          'teacherName',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.academicYearId)
+        && data.academicYearName is string
+        && data.academicYearName.size() >= 4
+        && data.academicYearName.size() <= 50
+        && isValidId(data.semesterId)
+        && data.semesterName is string
+        && data.semesterName.size() >= 2
+        && data.semesterName.size() <= 50
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 50
+        && data.grade is string
+        && data.grade.size() >= 1
+        && data.grade.size() <= 30
+        && isValidEmail(data.teacherEmail)
+        && data.teacherName is string
+        && data.teacherName.size() >= 2
+        && data.teacherName.size() <= 100
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, classId) {
+      return data.keys().hasAll([
+          'classId',
+          'studentCode',
+          'fullName',
+          'gender',
+          'birthDate',
+          'note',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'classId',
+          'studentCode',
+          'fullName',
+          'gender',
+          'birthDate',
+          'note',
+          'createdBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.classId == classId
+        && isValidId(data.classId)
+        && data.studentCode is string
+        && data.studentCode.size() >= 1
+        && data.studentCode.size() <= 30
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 100
+        && data.gender in ['Nam', 'Nữ', 'Khác']
+        && isValidOptionalDateString(data.birthDate)
+        && data.note is string
+        && data.note.size() <= 300
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidViolation(data, classId) {
+      return data.keys().hasAll([
+          'classId',
+          'studentId',
+          'studentCode',
+          'studentName',
+          'date',
+          'content',
+          'note',
+          'severity',
+          'createdBy',
+          'createdByEmail',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'classId',
+          'studentId',
+          'studentCode',
+          'studentName',
+          'date',
+          'content',
+          'note',
+          'severity',
+          'createdBy',
+          'createdByEmail',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.classId == classId
+        && isValidId(data.classId)
+        && isValidId(data.studentId)
+        && data.studentCode is string
+        && data.studentCode.size() >= 1
+        && data.studentCode.size() <= 30
+        && data.studentName is string
+        && data.studentName.size() >= 2
+        && data.studentName.size() <= 100
+        && isValidDateString(data.date)
+        && data.content is string
+        && data.content.size() >= 2
+        && data.content.size() <= 500
+        && data.note is string
+        && data.note.size() <= 500
+        && data.severity in ['low', 'medium', 'high']
+        && isValidId(data.createdBy)
+        && isValidEmail(data.createdByEmail)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{adminKey} (PII isolated strictly to Admins)
+    // -------------------------------------------------------------------------
+    match /admins/{adminKey} {
+      allow get: if isVerifiedUser() && isValidId(adminKey) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(adminKey)
+        && isValidAdminUser(incoming())
+        && adminKey == emailToKey(incoming().email)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(adminKey)
+        && isValidAdminUser(incoming())
+        && isAdmin()
+        && incoming().email == existing().email
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+      allow delete: if isVerifiedUser()
+        && isValidId(adminKey)
+        && isAdmin()
+        && existing().email != 'stonebcannond@gmail.com';
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /academicYears/{yearId}
+    // -------------------------------------------------------------------------
+    match /academicYears/{yearId} {
+      allow get: if isVerifiedUser() && isValidId(yearId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(yearId)
+        && isValidAcademicYear(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(yearId)
+        && isValidAcademicYear(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          && (
+            (existing().status != 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'updatedAt']))
+            || (existing().status == 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(yearId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /semesters/{semesterId}
+    // -------------------------------------------------------------------------
+    match /semesters/{semesterId} {
+      allow get: if isVerifiedUser() && isValidId(semesterId) && isAdmin();
+      allow list: if isVerifiedUser() && isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(semesterId)
+        && isValidSemester(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/academicYears/$(incoming().academicYearId))
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(semesterId)
+        && isValidSemester(incoming())
+        && incoming().academicYearId == existing().academicYearId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          && (
+            (existing().status != 'closed' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'status', 'updatedAt']))
+            || (existing().status == 'closed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(semesterId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /classes/{classId} (Master Gate for Class Teachers)
+    // -------------------------------------------------------------------------
+    match /classes/{classId} {
+      allow get: if isVerifiedUser()
+        && isValidId(classId)
+        && (isAdmin() || existing().teacherEmail == userEmailLower());
+      allow list: if isVerifiedUser()
+        && (isAdmin() || resource.data.teacherEmail == userEmailLower());
+      allow create: if isVerifiedUser()
+        && isValidId(classId)
+        && isValidSchoolClass(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/academicYears/$(incoming().academicYearId))
+        && exists(/databases/$(database)/documents/semesters/$(incoming().semesterId))
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(classId)
+        && isValidSchoolClass(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'grade',
+            'teacherEmail',
+            'teacherName',
+            'academicYearId',
+            'academicYearName',
+            'semesterId',
+            'semesterName',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(classId) && isAdmin();
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /classes/{classId}/students/{studentId}
+      // -----------------------------------------------------------------------
+      match /students/{studentId} {
+        allow get: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(studentId)
+          && (isAdmin() || isTeacherOfClass(classId));
+        allow list: if isVerifiedUser()
+          && isValidId(classId)
+          && resource.data.classId == classId
+          && (isAdmin() || isTeacherOfClass(classId));
+        allow create: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(studentId)
+          && isValidStudent(incoming(), classId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isAdmin() || isTeacherOfClass(classId));
+        allow update: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(studentId)
+          && isValidStudent(incoming(), classId)
+          && incoming().classId == existing().classId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['studentCode', 'fullName', 'gender', 'birthDate', 'note', 'updatedAt']))
+            || (isTeacherOfClass(classId) && incoming().diff(existing()).affectedKeys().hasOnly(['studentCode', 'fullName', 'gender', 'birthDate', 'note', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(studentId)
+          && (isAdmin() || isTeacherOfClass(classId));
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /classes/{classId}/violations/{violationId}
+      // -----------------------------------------------------------------------
+      match /violations/{violationId} {
+        allow get: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(violationId)
+          && (isAdmin() || isTeacherOfClass(classId));
+        allow list: if isVerifiedUser()
+          && isValidId(classId)
+          && resource.data.classId == classId
+          && (isAdmin() || isTeacherOfClass(classId));
+        allow create: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(violationId)
+          && isValidViolation(incoming(), classId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdByEmail == userEmailLower()
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/classes/$(classId)/students/$(incoming().studentId))
+          && (isAdmin() || isTeacherOfClass(classId));
+        allow update: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(violationId)
+          && isValidViolation(incoming(), classId)
+          && incoming().classId == existing().classId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdByEmail == existing().createdByEmail
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/classes/$(classId)/students/$(incoming().studentId))
+          && (
+            (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['studentId', 'studentCode', 'studentName', 'date', 'content', 'note', 'severity', 'updatedAt']))
+            || (isTeacherOfClass(classId) && incoming().diff(existing()).affectedKeys().hasOnly(['studentId', 'studentCode', 'studentName', 'date', 'content', 'note', 'severity', 'updatedAt']))
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(classId)
+          && isValidId(violationId)
+          && (isAdmin() || isTeacherOfClass(classId));
+      }
+    }
+  }
+}

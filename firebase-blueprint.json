@@ -1,0 +1,398 @@
+{
+  "entities": {
+    "AcademicYear": {
+      "title": "AcademicYear",
+      "description": "School academic year record managed by administrators.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 50,
+          "description": "Display label of the academic year (e.g., 2025-2026)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"],
+          "description": "Operational status of the academic year."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the administrator who created the academic year."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["name", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Semester": {
+      "title": "Semester",
+      "description": "Semester belonging to an academic year.",
+      "type": "object",
+      "properties": {
+        "academicYearId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference ID of the parent academic year."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50,
+          "description": "Semester title (e.g., Học kì 1)."
+        },
+        "order": {
+          "type": "number",
+          "description": "Display order within the academic year (1-4)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "closed"],
+          "description": "Status of the semester."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the administrator who created the semester."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["academicYearId", "name", "order", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "A school class assigned to a specific academic year, semester, and teacher account.",
+      "type": "object",
+      "properties": {
+        "academicYearId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference ID of the parent academic year."
+        },
+        "academicYearName": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 50,
+          "description": "Denormalized academic year label."
+        },
+        "semesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference ID of the parent semester."
+        },
+        "semesterName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50,
+          "description": "Denormalized semester label."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Class name (e.g., 10A1)."
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Grade level (e.g., Khối 10)."
+        },
+        "teacherEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Lowercase email of the teacher assigned to this class."
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name of the assigned teacher."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the administrator who created the class."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "academicYearId",
+        "academicYearName",
+        "semesterId",
+        "semesterName",
+        "name",
+        "grade",
+        "teacherEmail",
+        "teacherName",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "A student belonging to a specific class roster.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent class ID."
+        },
+        "studentCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Student roster code (e.g., HS01)."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name of the student."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Nam", "Nữ", "Khác"],
+          "description": "Student gender."
+        },
+        "birthDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$",
+          "description": "Optional ISO birth date (YYYY-MM-DD) or empty string."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional teacher note about the student."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the teacher or admin who added the student."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "classId",
+        "studentCode",
+        "fullName",
+        "gender",
+        "birthDate",
+        "note",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Violation": {
+      "title": "Violation",
+      "description": "A student conduct violation record stored under a class and linked to a specific student.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent class ID."
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference ID of the student who committed the violation."
+        },
+        "studentCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Denormalized student roster code."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Denormalized student full name."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Violation date in YYYY-MM-DD format."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500,
+          "description": "Detailed description of the violation."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Additional notes or follow-up actions."
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["low", "medium", "high"],
+          "description": "Severity level of the violation."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the teacher or admin who recorded the violation."
+        },
+        "createdByEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Lowercase email of the recorder."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "classId",
+        "studentId",
+        "studentCode",
+        "studentName",
+        "date",
+        "content",
+        "note",
+        "severity",
+        "createdBy",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Administrator account entry authorized to manage the school hierarchy and assign teachers.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Lowercase Google account email of the administrator."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Administrator display name."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who granted access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        }
+      },
+      "required": ["email", "displayName", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminKey}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized administrator accounts keyed by sanitized lowercase email."
+    },
+    "/academicYears/{yearId}": {
+      "schema": { "$ref": "#/entities/AcademicYear" },
+      "description": "Academic years managed by administrators."
+    },
+    "/semesters/{semesterId}": {
+      "schema": { "$ref": "#/entities/Semester" },
+      "description": "Semesters associated with academic years."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "School classes mapped to an academic year, semester, and assigned teacher email."
+    },
+    "/classes/{classId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student roster subcollection for a specific class."
+    },
+    "/classes/{classId}/violations/{violationId}": {
+      "schema": { "$ref": "#/entities/Violation" },
+      "description": "Conduct violation records subcollection for a specific class, queryable by class or student."
+    }
+  }
+}
